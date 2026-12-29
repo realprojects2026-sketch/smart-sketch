@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Live TV Art</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body, html { 
+      width: 100%; height: 100%; 
+      background-color: #000000; 
+      overflow: hidden; 
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    canvas { display: block; touch-action: none; }
+
+    /* Αρχικό μενού επιλογής συσκευής */
+    #setup-screen {
+      position: fixed; inset: 0; background: #000;
+      display: flex; flex-direction: column;
+      justify-content: center; align-items: center; gap: 20px;
+      z-index: 100; color: #fff; text-align: center; padding: 20px;
+    }
+    #setup-screen h2 { font-size: 24px; margin-bottom: 10px; font-weight: 500; }
+    .mode-btn {
+      width: 260px; padding: 18px; font-size: 18px; font-weight: bold;
+      border: 2px solid #333; border-radius: 14px;
+      background: #111; color: #fff; cursor: pointer;
+    }
+    .mode-btn:active { background: #222; border-color: #fff; }
+
+    /* Μπάρα εργαλείων (φαίνεται ΜΟΝΟ στο κινητό) */
+    #toolbar {
+      display: none; position: fixed; bottom: 20px; left: 50%;
+      transform: translateX(-50%); background: rgba(25, 25, 25, 0.9);
+      padding: 10px 16px; border-radius: 30px; border: 1px solid #333;
+      gap: 12px; align-items: center; z-index: 50;
+    }
+    .color {
+      width: 30px; height: 30px; border-radius: 50%;
+      border: 2px solid transparent; cursor: pointer;
+    }
+    .color.active { border-color: #fff; transform: scale(1.15); }
+    .size-btn {
+      background: #333; color: #fff; border: none;
+      width: 32px; height: 32px; border-radius: 50%;
+      font-size: 14px; font-weight: bold; cursor: pointer;
+    }
+    .clear-btn {
+      background: #ff3b30; color: #fff; border: none;
+      padding: 8px 14px; border-radius: 20px;
+      font-size: 14px; font-weight: bold; cursor: pointer;
+    }
+  </style>
+  <script src="https://unpkg.com"></script>
+</head>
+<body>
+
+  <!-- Οθόνη επιλογής -->
+  <div id="setup-screen">
+    <h2>Πού άνοιξες τη σελίδα;</h2>
+    <button class="mode-btn" onclick="startMode('phone')">📱 Στο Κινητό (Ζωγραφική)</button>
+    <button class="mode-btn" onclick="startMode('tv')">📺 Στην Τηλεόραση (Οθόνη)</button>
+  </div>
+
+  <!-- Εργαλεία κινητού -->
+  <div id="toolbar">
+    <div class="color active" style="background: #ffffff;" onclick="pickColor('#ffffff', this)"></div>
+    <div class="color" style="background: #ff2d55;" onclick="pickColor('#ff2d55', this)"></div>
+    <div class="color" style="background: #30d158;" onclick="pickColor('#30d158', this)"></div>
+    <div class="color" style="background: #0a84ff;" onclick="pickColor('#0a84ff', this)"></div>
+    <div class="color" style="background: #ffd60a;" onclick="pickColor('#ffd60a', this)"></div>
+    <button class="size-btn" onclick="toggleSize()" id="size-label">M</button>
+    <button class="clear-btn" onclick="clearAll()">Σβήσιμο</button>
+  </div>
+
+  <canvas id="canvas"></canvas>
+
+  <script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    let currentColor = '#ffffff';
+    let currentSize = 5;
+    let isPhone = false;
+
+    // Έτοιμο μοναδικό κανάλι
+    const topic = 'live-art-gr/kanali-7391048265';
+    const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+
+    client.on('connect', () => {
+      client.subscribe(topic);
+    });
+
+    client.on('message', (t, msg) => {
+      const data = JSON.parse(msg.toString());
+      if (data.type === 'clear') {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      } else if (data.type === 'draw') {
+        drawLine(
+          data.x0 * canvas.width,
+          data.y0 * canvas.height,
+          data.x1 * canvas.width,
+          data.y1 * canvas.height,
+          data.color,
+          data.size
+        );
+      }
+    });
+
+    function startMode(mode) {
+      document.getElementById('setup-screen').style.display = 'none';
+      if (mode === 'phone') {
+        isPhone = true;
+        document.getElementById('toolbar').style.display = 'flex';
+      }
+    }
+
+    function pickColor(color, el) {
+      currentColor = color;
+      document.querySelectorAll('.color').forEach(c => c.classList.remove('active'));
+      el.classList.add('active');
+    }
+
+    function toggleSize() {
+      const label = document.getElementById('size-label');
+      if (currentSize === 5) { currentSize = 12; label.innerText = 'L'; }
+      else if (currentSize === 12) { currentSize = 2; label.innerText = 'S'; }
+      else { currentSize = 5; label.innerText = 'M'; }
+    }
+
+    let drawing = false, lastX = 0, lastY = 0;
+
+    function getPos(e) {
+      const touch = e.touches ? e.touches[0] : e;
+      return { x: touch.clientX, y: touch.clientY };
+    }
+
+    function startDraw(e) {
+      if (!isPhone) return;
+      drawing = true;
+      const pos = getPos(e);
+      lastX = pos.x; lastY = pos.y;
+    }
+
+    function draw(e) {
+      if (!drawing || !isPhone) return;
+      const pos = getPos(e);
+      drawLine(lastX, lastY, pos.x, pos.y, currentColor, currentSize);
+      
+      client.publish(topic, JSON.stringify({
+        type: 'draw',
+        x0: lastX / canvas.width,
+        y0: lastY / canvas.height,
+        x1: pos.x / canvas.width,
+        y1: pos.y / canvas.height,
+        color: currentColor,
+        size: currentSize
+      }));
+
+      lastX = pos.x; lastY = pos.y;
+    }
+
+    function stopDraw() { drawing = false; }
+
+    function drawLine(x0, y0, x1, y1, color, size) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = size;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.shadowBlur = 8;
+      ctx.shadowColor = color;
+      
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+    }
+
+    function clearAll() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      client.publish(topic, JSON.stringify({ type: 'clear' }));
+    }
+
+    canvas.addEventListener('touchstart', startDraw);
+    canvas.addEventListener('touchmove', draw);
+    canvas.addEventListener('touchend', stopDraw);
+    canvas.addEventListener('mousedown', startDraw);
+    canvas.addEventListener('mousemove', draw);
+    canvas.addEventListener('mouseup', stopDraw);
+  </script>
+</body>
+</html>
