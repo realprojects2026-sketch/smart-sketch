@@ -52,16 +52,17 @@
       font-size: 14px; font-weight: bold; cursor: pointer;
     }
     #status {
-      position: fixed; top: 10px; left: 10px;
-      width: 10px; height: 10px; border-radius: 50%;
+      position: fixed; top: 12px; left: 12px;
+      width: 12px; height: 12px; border-radius: 50%;
       background: #ff3b30; z-index: 60;
+      transition: background 0.3s;
     }
   </style>
-  <script src="https://cloudflare.com"></script>
+  <script src="https://unpkg.com"></script>
 </head>
 <body>
 
-  <div id="status" title="Κατάσταση σύνδεσης"></div>
+  <div id="status"></div>
 
   <div id="setup-screen">
     <h2>Πού άνοιξες τη σελίδα;</h2>
@@ -100,12 +101,20 @@
     const topic = 'live-art-gr/kanali-7391048265';
     let client = null;
 
-    if (typeof mqtt !== 'undefined') {
-      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+    function connectBroker() {
+      if (typeof mqtt === 'undefined') {
+        setTimeout(connectBroker, 500);
+        return;
+      }
+      client = mqtt.connect('wss://https://hivemq.com');
 
       client.on('connect', () => {
-        statusDot.style.background = '#30d158'; // Πράσινη τελεία όταν συνδεθεί
+        statusDot.style.background = '#30d158';
         client.subscribe(topic);
+      });
+
+      client.on('offline', () => {
+        statusDot.style.background = '#ff3b30';
       });
 
       client.on('message', (t, msg) => {
@@ -124,6 +133,8 @@
         }
       });
     }
+
+    connectBroker();
 
     function startMode(mode) {
       document.getElementById('setup-screen').style.display = 'none';
