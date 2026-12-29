@@ -10,9 +10,11 @@
       width: 100%; height: 100%; 
       background-color: #000000; 
       overflow: hidden; 
+      position: fixed;
+      touch-action: none;
       font-family: -apple-system, BlinkMacSystemFont, sans-serif;
     }
-    canvas { display: block; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
 
     #setup-screen {
       position: fixed; inset: 0; background: #000;
@@ -29,9 +31,9 @@
     .mode-btn:active { background: #222; border-color: #fff; }
 
     #toolbar {
-      display: none; position: fixed; bottom: 20px; left: 50%;
-      transform: translateX(-50%); background: rgba(25, 25, 25, 0.9);
-      padding: 10px 16px; border-radius: 30px; border: 1px solid #333;
+      display: none; position: fixed; bottom: 25px; left: 50%;
+      transform: translateX(-50%); background: rgba(25, 25, 25, 0.95);
+      padding: 10px 16px; border-radius: 30px; border: 1px solid #444;
       gap: 12px; align-items: center; z-index: 50;
     }
     .color {
@@ -49,10 +51,17 @@
       padding: 8px 14px; border-radius: 20px;
       font-size: 14px; font-weight: bold; cursor: pointer;
     }
+    #status {
+      position: fixed; top: 10px; left: 10px;
+      width: 10px; height: 10px; border-radius: 50%;
+      background: #ff3b30; z-index: 60;
+    }
   </style>
-  <script src="https://unpkg.com"></script>
+  <script src="https://cloudflare.com"></script>
 </head>
 <body>
+
+  <div id="status" title="Κατάσταση σύνδεσης"></div>
 
   <div id="setup-screen">
     <h2>Πού άνοιξες τη σελίδα;</h2>
@@ -75,6 +84,7 @@
   <script>
     const canvas = document.getElementById('canvas');
     const ctx = canvas.getContext('2d');
+    const statusDot = document.getElementById('status');
     
     function resize() {
       canvas.width = window.innerWidth;
@@ -88,27 +98,32 @@
     let isPhone = false;
 
     const topic = 'live-art-gr/kanali-7391048265';
-    const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
+    let client = null;
 
-    client.on('connect', () => {
-      client.subscribe(topic);
-    });
+    if (typeof mqtt !== 'undefined') {
+      client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
 
-    client.on('message', (t, msg) => {
-      const data = JSON.parse(msg.toString());
-      if (data.type === 'clear') {
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      } else if (data.type === 'draw') {
-        drawLine(
-          data.x0 * canvas.width,
-          data.y0 * canvas.height,
-          data.x1 * canvas.width,
-          data.y1 * canvas.height,
-          data.color,
-          data.size
-        );
-      }
-    });
+      client.on('connect', () => {
+        statusDot.style.background = '#30d158'; // Πράσινη τελεία όταν συνδεθεί
+        client.subscribe(topic);
+      });
+
+      client.on('message', (t, msg) => {
+        const data = JSON.parse(msg.toString());
+        if (data.type === 'clear') {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+        } else if (data.type === 'draw') {
+          drawLine(
+            data.x0 * canvas.width,
+            data.y0 * canvas.height,
+            data.x1 * canvas.width,
+            data.y1 * canvas.height,
+            data.color,
+            data.size
+          );
+        }
+      });
+    }
 
     function startMode(mode) {
       document.getElementById('setup-screen').style.display = 'none';
@@ -134,12 +149,13 @@
     let drawing = false, lastX = 0, lastY = 0;
 
     function getPos(e) {
-      const touch = e.touches ? e.touches[0] : e;
+      const touch = e.touches && e.touches.length > 0 ? e.touches[0] : e;
       return { x: touch.clientX, y: touch.clientY };
     }
 
     function startDraw(e) {
       if (!isPhone) return;
+      if (e.cancelable) e.preventDefault();
       drawing = true;
       const pos = getPos(e);
       lastX = pos.x; lastY = pos.y;
@@ -147,23 +163,29 @@
 
     function draw(e) {
       if (!drawing || !isPhone) return;
+      if (e.cancelable) e.preventDefault();
       const pos = getPos(e);
       drawLine(lastX, lastY, pos.x, pos.y, currentColor, currentSize);
       
-      client.publish(topic, JSON.stringify({
-        type: 'draw',
-        x0: lastX / canvas.width,
-        y0: lastY / canvas.height,
-        x1: pos.x / canvas.width,
-        y1: pos.y / canvas.height,
-        color: currentColor,
-        size: currentSize
-      }));
+      if (client && client.connected) {
+        client.publish(topic, JSON.stringify({
+          type: 'draw',
+          x0: lastX / canvas.width,
+          y0: lastY / canvas.height,
+          x1: pos.x / canvas.width,
+          y1: pos.y / canvas.height,
+          color: currentColor,
+          size: currentSize
+        }));
+      }
 
       lastX = pos.x; lastY = pos.y;
     }
 
-    function stopDraw() { drawing = false; }
+    function stopDraw(e) {
+      if (e && e.cancelable) e.preventDefault();
+      drawing = false;
+    }
 
     function drawLine(x0, y0, x1, y1, color, size) {
       ctx.strokeStyle = color;
@@ -181,12 +203,14 @@
 
     function clearAll() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      client.publish(topic, JSON.stringify({ type: 'clear' }));
+      if (client && client.connected) {
+        client.publish(topic, JSON.stringify({ type: 'clear' }));
+      }
     }
 
-    canvas.addEventListener('touchstart', startDraw);
-    canvas.addEventListener('touchmove', draw);
-    canvas.addEventListener('touchend', stopDraw);
+    canvas.addEventListener('touchstart', startDraw, { passive: false });
+    canvas.addEventListener('touchmove', draw, { passive: false });
+    canvas.addEventListener('touchend', stopDraw, { passive: false });
     canvas.addEventListener('mousedown', startDraw);
     canvas.addEventListener('mousemove', draw);
     canvas.addEventListener('mouseup', stopDraw);
