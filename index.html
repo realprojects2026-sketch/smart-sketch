@@ -14,7 +14,6 @@
     }
     canvas { display: block; touch-action: none; }
 
-    /* Αρχικό μενού επιλογής συσκευής */
     #setup-screen {
       position: fixed; inset: 0; background: #000;
       display: flex; flex-direction: column;
@@ -29,7 +28,6 @@
     }
     .mode-btn:active { background: #222; border-color: #fff; }
 
-    /* Μπάρα εργαλείων (φαίνεται ΜΟΝΟ στο κινητό) */
     #toolbar {
       display: none; position: fixed; bottom: 20px; left: 50%;
       transform: translateX(-50%); background: rgba(25, 25, 25, 0.9);
@@ -56,14 +54,12 @@
 </head>
 <body>
 
-  <!-- Οθόνη επιλογής -->
   <div id="setup-screen">
     <h2>Πού άνοιξες τη σελίδα;</h2>
     <button class="mode-btn" onclick="startMode('phone')">📱 Στο Κινητό (Ζωγραφική)</button>
     <button class="mode-btn" onclick="startMode('tv')">📺 Στην Τηλεόραση (Οθόνη)</button>
   </div>
 
-  <!-- Εργαλεία κινητού -->
   <div id="toolbar">
     <div class="color active" style="background: #ffffff;" onclick="pickColor('#ffffff', this)"></div>
     <div class="color" style="background: #ff2d55;" onclick="pickColor('#ff2d55', this)"></div>
@@ -91,7 +87,6 @@
     let currentSize = 5;
     let isPhone = false;
 
-    // Έτοιμο μοναδικό κανάλι
     const topic = 'live-art-gr/kanali-7391048265';
     const client = mqtt.connect('wss://broker.emqx.io:8084/mqtt');
 
