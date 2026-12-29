@@ -58,7 +58,6 @@
       transition: background 0.3s;
     }
   </style>
-  <script src="https://unpkg.com"></script>
 </head>
 <body>
 
@@ -97,44 +96,57 @@
     let currentColor = '#ffffff';
     let currentSize = 5;
     let isPhone = false;
+    let ws = null;
 
-    const topic = 'live-art-gr/kanali-7391048265';
-    let client = null;
+    // Απευθείας σύνδεση WebSocket χωρίς εξωτερικά αρχεία
+    const room = 'tv-art-gr-99482716';
+    const wsUrl = 'wss://https://socketsbay.com';
 
-    function connectBroker() {
-      if (typeof mqtt === 'undefined') {
-        setTimeout(connectBroker, 500);
-        return;
-      }
-      client = mqtt.connect('wss://https://hivemq.com');
+    function connectWS() {
+      ws = new WebSocket(wsUrl);
 
-      client.on('connect', () => {
+      ws.onopen = () => {
         statusDot.style.background = '#30d158';
-        client.subscribe(topic);
-      });
+      };
 
-      client.on('offline', () => {
+      ws.onclose = () => {
         statusDot.style.background = '#ff3b30';
-      });
+        setTimeout(connectWS, 2000);
+      };
 
-      client.on('message', (t, msg) => {
-        const data = JSON.parse(msg.toString());
-        if (data.type === 'clear') {
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-        } else if (data.type === 'draw') {
-          drawLine(
-            data.x0 * canvas.width,
-            data.y0 * canvas.height,
-            data.x1 * canvas.width,
-            data.y1 * canvas.height,
-            data.color,
-            data.size
-          );
-        }
-      });
+      ws.onerror = () => {
+        statusDot.style.background = '#ff3b30';
+      };
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          if (data.room !== room) return;
+          
+          if (data.type === 'clear') {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+          } else if (data.type === 'draw') {
+            drawLine(
+              data.x0 * canvas.width,
+              data.y0 * canvas.height,
+              data.x1 * canvas.width,
+              data.y1 * canvas.height,
+              data.color,
+              data.size
+            );
+          }
+        } catch (e) {}
+      };
     }
 
-    connectBroker();
+    connectWS();
+
+    function sendMsg(payload) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        payload.room = room;
+        ws.send(JSON.stringify(payload));
+      }
+    }
 
     function startMode(mode) {
       document.getElementById('setup-screen').style.display = 'none';
@@ -178,17 +190,15 @@
       const pos = getPos(e);
       drawLine(lastX, lastY, pos.x, pos.y, currentColor, currentSize);
       
-      if (client && client.connected) {
-        client.publish(topic, JSON.stringify({
-          type: 'draw',
-          x0: lastX / canvas.width,
-          y0: lastY / canvas.height,
-          x1: pos.x / canvas.width,
-          y1: pos.y / canvas.height,
-          color: currentColor,
-          size: currentSize
-        }));
-      }
+      sendMsg({
+        type: 'draw',
+        x0: lastX / canvas.width,
+        y0: lastY / canvas.height,
+        x1: pos.x / canvas.width,
+        y1: pos.y / canvas.height,
+        color: currentColor,
+        size: currentSize
+      });
 
       lastX = pos.x; lastY = pos.y;
     }
@@ -214,9 +224,7 @@
 
     function clearAll() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (client && client.connected) {
-        client.publish(topic, JSON.stringify({ type: 'clear' }));
-      }
+      sendMsg({ type: 'clear' });
     }
 
     canvas.addEventListener('touchstart', startDraw, { passive: false });
