@@ -53,7 +53,7 @@
     }
     #status {
       position: fixed; top: 12px; left: 12px;
-      width: 12px; height: 12px; border-radius: 50%;
+      width: 14px; height: 14px; border-radius: 50%;
       background: #ff3b30; z-index: 60;
       transition: background 0.3s;
     }
@@ -96,33 +96,27 @@
     let currentColor = '#ffffff';
     let currentSize = 5;
     let isPhone = false;
-    let ws = null;
+    let client = null;
+    const topic = 'live-art-gr/kanali-7391048265';
 
-    // Απευθείας σύνδεση WebSocket χωρίς εξωτερικά αρχεία
-    const room = 'tv-art-gr-99482716';
-    const wsUrl = 'wss://https://socketsbay.com';
+    // Φόρτωση βιβλιοθήκης Paho MQTT δυναμικά
+    const script = document.createElement('script');
+    script.src = 'https://' + 'https://cloudflare.com';
+    script.onload = initMQTT;
+    document.head.appendChild(script);
 
-    function connectWS() {
-      ws = new WebSocket(wsUrl);
+    function initMQTT() {
+      const clientId = 'user_' + Math.random().toString(16).substr(2, 8);
+      client = new Paho.MQTT.Client('broker.emqx.io', 8084, '/mqtt', clientId);
 
-      ws.onopen = () => {
-        statusDot.style.background = '#30d158';
-      };
-
-      ws.onclose = () => {
+      client.onConnectionLost = () => {
         statusDot.style.background = '#ff3b30';
-        setTimeout(connectWS, 2000);
+        setTimeout(connectMQTT, 2000);
       };
 
-      ws.onerror = () => {
-        statusDot.style.background = '#ff3b30';
-      };
-
-      ws.onmessage = (event) => {
+      client.onMessageArrived = (message) => {
         try {
-          const data = JSON.parse(event.data);
-          if (data.room !== room) return;
-          
+          const data = JSON.parse(message.payloadString);
           if (data.type === 'clear') {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
           } else if (data.type === 'draw') {
@@ -137,14 +131,29 @@
           }
         } catch (e) {}
       };
+
+      connectMQTT();
     }
 
-    connectWS();
+    function connectMQTT() {
+      client.connect({
+        useSSL: true,
+        onSuccess: () => {
+          statusDot.style.background = '#30d158';
+          client.subscribe(topic);
+        },
+        onFailure: () => {
+          statusDot.style.background = '#ff3b30';
+          setTimeout(connectMQTT, 2000);
+        }
+      });
+    }
 
     function sendMsg(payload) {
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        payload.room = room;
-        ws.send(JSON.stringify(payload));
+      if (client && client.isConnected()) {
+        const message = new Paho.MQTT.Message(JSON.stringify(payload));
+        message.destinationName = topic;
+        client.send(message);
       }
     }
 
